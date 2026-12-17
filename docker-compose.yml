@@ -1,0 +1,13 @@
+services:
+  photoview:
+    build: .
+    image: photoview
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./Photos:/photos:ro            # your library, mounted read-only
+      - photoview-cache:/cache         # generated thumbnails/previews
+    restart: unless-stopped
+
+volumes:
+  photoview-cache:

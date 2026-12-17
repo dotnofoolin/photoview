@@ -1,0 +1,4 @@
+/target
+/.cache
+# The photo library itself is data, not source.
+/Photos

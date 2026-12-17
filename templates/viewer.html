@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}{{ name }} · photoview{% endblock %}
+{% block page_class %}viewer{% endblock %}
+{% block body %}
+<div id="viewer" data-preload="{{ preload }}" data-folder="{{ folder_url }}">
+  <header class="vbar">
+    <a class="btn" href="{{ folder_url }}" data-nav="up" title="Back to folder (Esc)" aria-label="Back to folder">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg>
+    </a>
+    <div class="vtitle">
+      <div class="vname">{{ name }}</div>
+      <div class="vmeta">{{ meta|join(" · ") }} · {{ position }}</div>
+    </div>
+    <a class="btn" href="{{ original }}" target="_blank" rel="noopener" hx-boost="false" title="Open full-size original">Original</a>
+    <a class="btn primary" href="{{ download }}" hx-boost="false" download title="Download original (D)">Download</a>
+  </header>
+  <div class="stage">
+    <img src="{{ preview }}" alt="{{ name }}">
+  </div>
+  {% if let Some(p) = prev %}<a class="nav prev" href="{{ p }}" data-nav="prev" hx-replace-url="true" title="Previous (←)" aria-label="Previous photo">‹</a>{% endif %}
+  {% if let Some(n) = next %}<a class="nav next" href="{{ n }}" data-nav="next" hx-replace-url="true" title="Next (→)" aria-label="Next photo">›</a>{% endif %}
+</div>
+{% endblock %}

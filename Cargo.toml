@@ -1,0 +1,43 @@
+[package]
+name = "photoview"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.86"
+
+[dependencies]
+anyhow = "1.0.105"
+askama = "0.14.0"
+axum = "0.8.9"
+blake3 = "1.8.9"
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+fast_image_resize = { version = "5.1.4", features = ["image"] }
+image = { version = "0.25.9", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp", "tiff", "rayon"] }
+jpeg-decoder = "0.3.2"
+jpeg-encoder = "0.6.1"
+libheif-rs = { version = "3.0.0", default-features = false, features = ["v1_19"], optional = true }
+percent-encoding = "2.3.2"
+regex = "1.13.2"
+serde = { version = "1.0.230", features = ["derive"] }
+tokio = { version = "1.54.2", features = ["full"] }
+tower = { version = "0.5.3", features = ["util"] }
+tower-http = { version = "0.7.1", features = ["fs", "trace", "compression-gzip", "compression-br", "set-header"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+
+# Image decoding/resizing is unusably slow unoptimized (generic image code is
+# monomorphized into this crate), so optimize a little even in dev builds.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[features]
+# HEIC/HEIF (iPhone photos). Needs the system libheif >= 1.19 (brew install libheif).
+default = ["heic"]
+heic = ["dep:libheif-rs"]

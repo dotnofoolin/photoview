@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}{{ v.title }} · photoview{% endblock %}
+{% block page_class %}browse {% if v.grid %}is-grid{% else %}is-list{% endif %}{% endblock %}
+{% block body %}
+<header class="topbar">
+  <nav class="crumbs" aria-label="Folders">
+    {% for c in v.crumbs %}
+      {% if loop.last %}<span class="crumb current" aria-current="page">{{ c.name }}</span>
+      {% else %}<a class="crumb" href="{{ c.href }}">{{ c.name }}</a><span class="sep">›</span>{% endif %}
+    {% endfor %}
+  </nav>
+  <div class="controls">
+    {% if v.grid %}
+    <div class="sort" role="group" aria-label="Sort">
+      {% for key in ["name", "date", "size"] %}
+      <a href="{{ v.sort_href(key) }}" class="{% if v.sort == *key %}on{% endif %}">{{ key|capitalize }} {{ v.sort_mark(key) }}</a>
+      {% endfor %}
+    </div>
+    <input id="zoom" class="zoom" type="range" min="72" max="320" step="8" value="140" aria-label="Thumbnail size" title="Thumbnail size">
+    {% endif %}
+    <div class="seg" role="group" aria-label="View">
+      <a href="{{ v.view_href("list") }}" class="{% if !v.grid %}on{% endif %}" title="List view" aria-label="List view">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12M2 8h12M2 13h12" /></svg>
+      </a>
+      <a href="{{ v.view_href("grid") }}" class="{% if v.grid %}on{% endif %}" title="Thumbnail view" aria-label="Thumbnail view">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="5" height="5"/><rect x="9" y="2" width="5" height="5"/><rect x="2" y="9" width="5" height="5"/><rect x="9" y="9" width="5" height="5"/></svg>
+      </a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <p class="summary">{{ v.summary }}</p>
+  {% if v.grid %}
+  <div class="grid" id="items">
+    {% include "items.html" %}
+  </div>
+  {% else %}
+  <div class="list" id="items" role="table" aria-label="Photos">
+    <div class="row head" role="row">
+      <span class="c-thumb" role="columnheader"></span>
+      <a class="c-name" role="columnheader" href="{{ v.sort_href("name") }}">Name {{ v.sort_mark("name") }}</a>
+      <a class="c-date" role="columnheader" href="{{ v.sort_href("date") }}">Date {{ v.sort_mark("date") }}</a>
+      <a class="c-size" role="columnheader" href="{{ v.sort_href("size") }}">Size {{ v.sort_mark("size") }}</a>
+      <a class="c-type" role="columnheader" href="{{ v.sort_href("type") }}">Kind {{ v.sort_mark("type") }}</a>
+    </div>
+    {% include "items.html" %}
+  </div>
+  {% endif %}
+</main>
+{% endblock %}

@@ -1,0 +1,29 @@
+{#- One page of items. Rendered inside browse.html, and on its own for infinite scroll. -#}
+{% for item in v.items %}
+{% if v.grid %}
+  {% if let Some(group) = item.group %}<h2 class="group">{{ group }}</h2>{% endif %}
+  {% if item.is_dir %}
+  <a class="tile folder" href="{{ item.href }}" title="{{ item.name }}">
+    <span class="icon" aria-hidden="true"></span>
+    <span class="label">{{ item.name }}</span>
+  </a>
+  {% else %}
+  <a class="tile" href="{{ item.href }}" title="{{ item.name }}">
+    <img src="{{ item.thumb }}" alt="{{ item.name }}" loading="lazy" decoding="async">
+  </a>
+  {% endif %}
+{% else %}
+  <a class="row{% if item.is_dir %} folder{% endif %}" role="row" href="{{ item.href }}">
+    <span class="c-thumb" role="cell">
+      {% if !item.is_dir %}<img src="{{ item.thumb }}" alt="" loading="lazy" decoding="async">{% endif %}
+    </span>
+    <span class="c-name" role="cell">{{ item.name }}</span>
+    <span class="c-date" role="cell" title="{{ item.date_title }}"><span class="d-long">{{ item.date }}</span><span class="d-short">{{ item.short_date }}</span></span>
+    <span class="c-size" role="cell">{{ item.size }}</span>
+    <span class="c-type" role="cell">{{ item.format }}</span>
+  </a>
+{% endif %}
+{% endfor %}
+{% if let Some(url) = v.next_url %}
+<div class="more" hx-get="{{ url }}" hx-trigger="revealed" hx-swap="outerHTML" aria-hidden="true"></div>
+{% endif %}
