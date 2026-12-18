@@ -17,6 +17,10 @@ thumbnails and previews generated on the fly.
   infinite scroll. No build step and no CSS framework: one small CSS file and
   one small JS file.
 
+| Folders | List view | Grid view | Viewer |
+| :-----: | :-------: | :-------: | :----: |
+| <img src="screenshots/1-home.png" width="200" alt="Folder list on a phone"> | <img src="screenshots/2-list.png" width="200" alt="List view with thumbnails, names and dates"> | <img src="screenshots/3-grid.png" width="200" alt="Thumbnail grid view"> | <img src="screenshots/4-view.png" width="200" alt="Full-screen photo viewer"> |
+
 ## Run it
 
 HEIC support (iPhone photos) needs the system libheif, version 1.17 or newer:
