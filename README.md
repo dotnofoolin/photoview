@@ -17,29 +17,33 @@ thumbnails and previews generated on the fly.
 
 ## Run it
 
-HEIC support (iPhone photos) needs the system libheif, version 1.19 or newer:
+HEIC support (iPhone photos) needs the system libheif, version 1.17 or newer:
 
 ```bash
 brew install libheif          # macOS
 ```
 
-On Debian 13 / Ubuntu 25.04+, run `apt install libheif-dev`. To build
+On Ubuntu 24.04+ or Debian 13, run `sudo apt install libheif-dev`. To build
 without HEIC support, use `cargo build --no-default-features`.
 
 ```bash
-cargo run --release
+cargo run --release -- /path/to/photos
 ```
 
-Then open http://127.0.0.1:3000. By default it serves `./Photos` and caches
-derivatives in `./.cache`.
+Then open http://127.0.0.1:3000. With no directory given, it serves
+`./Photos` and caches derivatives in `./.cache`.
 
-| Variable            | Default                          | Meaning                                     |
-| ------------------- | -------------------------------- | ------------------------------------------- |
-| `PHOTOVIEW_ROOT`    | `Photos`                         | Library root                                |
-| `PHOTOVIEW_CACHE`   | `.cache`                         | Thumbnail/preview cache (safe to delete)    |
-| `PHOTOVIEW_BIND`    | `127.0.0.1:3000`                 | Listen address                              |
-| `PHOTOVIEW_WORKERS` | CPU count                        | Max concurrent image-processing jobs        |
-| `RUST_LOG`          | `photoview=info,tower_http=info` | Log filter (`photoview=debug` shows timing) |
+| Option              | Environment variable | Default          | Meaning                                  |
+| ------------------- | -------------------- | ---------------- | ---------------------------------------- |
+| `PHOTOS_DIR`        | `PHOTOVIEW_ROOT`     | `./Photos`       | Library root                             |
+| `-b`, `--bind`      | `PHOTOVIEW_BIND`     | `127.0.0.1:3000` | Listen address (`0.0.0.0:3000` for LAN)  |
+| `-c`, `--cache`     | `PHOTOVIEW_CACHE`    | `./.cache`       | Thumbnail/preview cache (safe to delete) |
+| `-w`, `--workers`   | `PHOTOVIEW_WORKERS`  | CPU count        | Max concurrent image-processing jobs     |
+
+Command-line options override environment variables. `RUST_LOG` sets the log
+filter: the default is `photoview=info,tower_http=info`, and
+`photoview=debug` also shows image-processing times. Run
+`photoview --help` for the full list.
 
 ## Using it
 
@@ -92,6 +96,96 @@ cached. Browsers can't display HEIC themselves, so only the generated JPEG
 thumbnails and previews are shown. **Download** still gives you the original
 `.heic`.
 
+## Deploy to an Ubuntu server (binary + systemd)
+
+There's no need for Docker on the server: photoview is a single binary. The
+only runtime dependency is libheif, for HEIC files. The `deploy/` folder has
+everything used below.
+
+**1. Build the binary on your Mac.** It has to be built for Linux, and
+against Ubuntu 24.04's libraries, so the build runs inside an Ubuntu
+container:
+
+```bash
+deploy/build-ubuntu.sh            # x86_64 server  -> dist/linux-amd64/photoview
+deploy/build-ubuntu.sh arm64      # ARM server     -> dist/linux-arm64/photoview
+```
+
+Check the server's architecture with `uname -m`: `x86_64` means amd64 and
+`aarch64` means arm64. Building for x86_64 on Apple Silicon runs under
+emulation, so it is slow the first time. Later builds reuse the
+dependency cache.
+
+**2. Copy it and the config files to the server:**
+
+```bash
+scp dist/linux-amd64/photoview deploy/photoview.service deploy/Caddyfile you@server:/tmp/
+```
+
+**3. On the server, install and start it:**
+
+```bash
+sudo apt install libheif1 libheif-plugin-libde265      # HEIC decoding
+sudo install -m 755 /tmp/photoview /usr/local/bin/photoview
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin photoview
+# Edit the /mnt/photos paths in the unit file to match your mount point first.
+sudo cp /tmp/photoview.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now photoview
+systemctl status photoview          # logs: journalctl -u photoview -f
+```
+
+The service:
+
+- runs as the unprivileged `photoview` user, with the whole filesystem
+  read-only except `/var/cache/photoview`;
+- waits for the network drive to be mounted (`RequiresMountsFor=`);
+- restarts if it crashes;
+- keeps its cache on the server's local disk, which matters because reading
+  thumbnails back over a network share would be much slower.
+
+**The network drive must be readable by the `photoview` user.** For SMB/CIFS
+mounts the mount options decide this, for example
+`uid=photoview,gid=photoview` or `file_mode=0644,dir_mode=0755` in
+`/etc/fstab`. For NFS, the normal Unix permissions on the share apply.
+Check with:
+
+```bash
+sudo -u photoview ls /mnt/photos
+```
+
+**Updating:** copy a new binary over the old one, then run
+`sudo systemctl restart photoview`.
+
+### Exposing it on your network
+
+photoview listens on `127.0.0.1:3000` (localhost only), and
+[Caddy](https://caddyserver.com) serves it to the network on port 80:
+
+```bash
+sudo apt install caddy
+sudo cp /tmp/Caddyfile /etc/caddy/Caddyfile
+sudo systemctl reload caddy
+sudo ufw allow 80/tcp                # if ufw is enabled
+```
+
+Everyone on the LAN can then open `http://<server-name-or-ip>/`.
+
+Caddy is used rather than nginx because the configuration is three lines,
+it can require a password today (see the commented `basic_auth` block in
+the Caddyfile), and it gets HTTPS certificates automatically if you later
+point a real domain at the server. nginx would also work: a plain
+`proxy_pass http://127.0.0.1:3000;` is all photoview needs.
+
+Ubuntu 24.04's own Caddy package is 2.6, which spells the directive
+`basicauth`. Caddy's
+[official apt repository](https://caddyserver.com/docs/install#debian-ubuntu-raspbian)
+has current releases, which use `basic_auth`.
+
+**Without a proxy:** change the unit to `--bind 0.0.0.0:3000` and allow port
+3000 through the firewall. People then visit `http://<server>:3000/`. This
+works fine; you just don't get port 80 or a password.
+
 ## Deploy with Docker
 
 ```bash
@@ -99,13 +193,14 @@ docker compose up -d --build
 ```
 
 This mounts `./Photos` read-only at `/photos` and keeps the cache in a named
-volume. The image is based on Debian trixie (for libheif 1.19), is about
-110 MB including the HEIC codecs, and runs as a non-root user.
-To use the image directly:
+volume. To serve a network drive instead, change the volume to
+`/mnt/photos:/photos:ro`. The image is based on Debian trixie, is about
+110 MB including the HEIC codecs, and runs as a non-root user. To use the
+image directly:
 
 ```bash
 docker build -t photoview .
-docker run -p 3000:3000 -v /path/to/photos:/photos:ro -v photoview-cache:/cache photoview
+docker run -p 3000:3000 -v /mnt/photos:/photos:ro -v photoview-cache:/cache photoview
 ```
 
 ## Authentication (not yet built)
@@ -130,11 +225,12 @@ still needs no database).
 ## Layout
 
 ```
-src/main.rs      config + startup
+src/main.rs      command-line/env config + startup
 src/library.rs   path resolution, listing, filename dates, sorting
 src/imaging.rs   decode → resize → encode pipeline and disk cache
 src/web.rs       routes, view models, preferences
 src/error.rs     error → HTTP response
 templates/       askama templates (compiled into the binary)
 static/          app.css, app.js, htmx (embedded into the binary)
+deploy/          Ubuntu build script, systemd unit, Caddyfile
 ```

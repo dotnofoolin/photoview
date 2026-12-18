@@ -1,0 +1,39 @@
+# systemd unit for photoview.
+# Install: sudo cp photoview.service /etc/systemd/system/
+#          sudo systemctl daemon-reload && sudo systemctl enable --now photoview
+#
+# Edit the two /mnt/photos paths below to match where your network drive is mounted.
+
+[Unit]
+Description=photoview photo viewer
+Wants=network-online.target
+After=network-online.target remote-fs.target
+# Don't start until the network drive is mounted.
+RequiresMountsFor=/mnt/photos
+
+[Service]
+User=photoview
+Group=photoview
+# Listens on localhost only; Caddy exposes it to the network.
+# To skip Caddy, use --bind 0.0.0.0:3000 instead.
+ExecStart=/usr/local/bin/photoview /mnt/photos --bind 127.0.0.1:3000 --cache /var/cache/photoview
+# Creates /var/cache/photoview owned by the service user.
+CacheDirectory=photoview
+Environment=RUST_LOG=photoview=info,tower_http=warn
+Restart=on-failure
+RestartSec=5
+
+# Hardening: the whole filesystem is read-only to photoview except its cache.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

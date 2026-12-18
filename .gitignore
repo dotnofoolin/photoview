@@ -1,4 +1,5 @@
 /target
 /.cache
+/dist
 # The photo library itself is data, not source.
 /Photos

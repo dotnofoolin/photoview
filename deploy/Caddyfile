@@ -1,0 +1,20 @@
+# Caddy reverse proxy for photoview.
+# Install to /etc/caddy/Caddyfile, then: sudo systemctl reload caddy
+
+# Everyone on the LAN: http://<server-ip>/ or http://<hostname>/
+:80 {
+	reverse_proxy 127.0.0.1:3000
+
+	# Until photoview has its own logins, you can require a password here.
+	# Generate a hash with:  caddy hash-password
+	# basic_auth {
+	# 	family $2a$14$replace-with-the-hash-from-caddy-hash-password
+	# }
+}
+
+# Later, for HTTPS on a real domain pointing at this server, replace ":80"
+# with the domain and Caddy fetches and renews certificates itself:
+#
+# photos.example.com {
+# 	reverse_proxy 127.0.0.1:3000
+# }

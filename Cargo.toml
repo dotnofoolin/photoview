@@ -14,7 +14,7 @@ fast_image_resize = { version = "5.1.4", features = ["image"] }
 image = { version = "0.25.9", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp", "tiff", "rayon"] }
 jpeg-decoder = "0.3.2"
 jpeg-encoder = "0.6.1"
-libheif-rs = { version = "3.0.0", default-features = false, features = ["v1_19"], optional = true }
+libheif-rs = { version = "3.0.0", default-features = false, features = ["v1_17"], optional = true }
 percent-encoding = "2.3.2"
 regex = "1.13.2"
 serde = { version = "1.0.230", features = ["derive"] }
@@ -38,6 +38,6 @@ codegen-units = 1
 strip = true
 
 [features]
-# HEIC/HEIF (iPhone photos). Needs the system libheif >= 1.19 (brew install libheif).
+# HEIC/HEIF (iPhone photos). Needs the system libheif >= 1.17 (brew install libheif; apt install libheif-dev).
 default = ["heic"]
 heic = ["dep:libheif-rs"]
