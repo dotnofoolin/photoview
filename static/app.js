@@ -35,7 +35,8 @@
   // Remember which folder page opened the viewer, so closing it can go
   // "back" (restoring scroll position) instead of reloading the folder.
   document.addEventListener("click", (e) => {
-    const a = e.target.closest && e.target.closest("a[href^='/view/']");
+    const base = document.body.dataset.base || "";
+    const a = e.target.closest && e.target.closest(`a[href^='${base}/view/']`);
     if (a && document.querySelector(".page.browse")) {
       sessionStorage.setItem("pv-from", location.pathname);
     }

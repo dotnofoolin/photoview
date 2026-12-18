@@ -31,6 +31,23 @@ pub fn is_heif_path(path: &Path) -> bool {
 /// even if the directory's own mtime did not change.
 const LISTING_TTL: Duration = Duration::from_secs(10);
 
+/// Folders that NAS devices and operating systems create for their own use.
+const SYSTEM_NAMES: &[&str] = &[
+    // Synology
+    "@eaDir", "@SynoResource", "@SynoEAStream", "@tmp", "@sharebin", "#recycle", "#snapshot",
+    // QNAP
+    "@Recycle", "@Recently-Snapshot", "@__thumb",
+    // Windows
+    "$RECYCLE.BIN", "System Volume Information",
+    // macOS / misc
+    "lost+found", "Network Trash Folder", "Temporary Items",
+];
+
+/// Names photoview never shows or serves: dotfiles and system folders.
+pub fn is_hidden_name(name: &str) -> bool {
+    name.starts_with('.') || SYSTEM_NAMES.iter().any(|s| s.eq_ignore_ascii_case(name))
+}
+
 pub fn is_image_name(name: &str) -> bool {
     extension(name).is_some_and(|e| IMAGE_EXTS.contains(&e.as_str()))
 }
@@ -139,7 +156,7 @@ impl Library {
         for comp in Path::new(rel.trim_matches('/')).components() {
             match comp {
                 Component::Normal(c) => {
-                    if c.to_string_lossy().starts_with('.') {
+                    if is_hidden_name(&c.to_string_lossy()) {
                         return Err(AppError::NotFound);
                     }
                     path.push(c);
@@ -194,7 +211,7 @@ impl Library {
         for de in std::fs::read_dir(dir).map_err(|_| AppError::NotFound)? {
             let Ok(de) = de else { continue };
             let name = de.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.') {
+            if is_hidden_name(&name) {
                 continue;
             }
             let path = de.path();
@@ -351,6 +368,16 @@ mod tests {
         assert!(date_from_name("really_big_moon.jpg").is_none());
         assert!(date_from_name("IMG_1234.jpg").is_none());
         assert!(date_from_name("20241399.jpg").is_none());
+    }
+
+    #[test]
+    fn hides_system_folders() {
+        for n in [".DS_Store", "@eaDir", "#recycle", "#snapshot", "$RECYCLE.BIN", "@EADIR"] {
+            assert!(is_hidden_name(n), "{n}");
+        }
+        for n in ["2026 Summer", "#1 trip", "@home", "IMG_1.jpg"] {
+            assert!(!is_hidden_name(n), "{n}");
+        }
     }
 
     #[test]

@@ -23,6 +23,7 @@ Options:
   -b, --bind <ADDR>      Address to listen on          [env: PHOTOVIEW_BIND]    [default: 127.0.0.1:3000]
   -c, --cache <DIR>      Thumbnail/preview cache       [env: PHOTOVIEW_CACHE]   [default: ./.cache]
   -w, --workers <N>      Max concurrent image jobs     [env: PHOTOVIEW_WORKERS] [default: CPU count]
+      --base-path <PATH> URL prefix, e.g. /photoview   [env: PHOTOVIEW_BASE_PATH] [default: none]
   -h, --help             Print help
   -V, --version          Print version
 
@@ -31,6 +32,9 @@ Logging is controlled by RUST_LOG (default: photoview=info,tower_http=info).
 
 Example:
   photoview /mnt/photos --bind 0.0.0.0:3000 --cache /var/cache/photoview
+
+  Behind a reverse proxy at http://server/photoview/:
+  photoview /mnt/photos --base-path /photoview
 ";
 
 struct Config {
@@ -38,6 +42,7 @@ struct Config {
     cache: PathBuf,
     bind: String,
     workers: usize,
+    base_path: String,
 }
 
 impl Config {
@@ -48,6 +53,7 @@ impl Config {
         let mut cache = env("PHOTOVIEW_CACHE").unwrap_or_else(|| ".cache".into());
         let mut bind = env("PHOTOVIEW_BIND").unwrap_or_else(|| "127.0.0.1:3000".into());
         let mut workers = env("PHOTOVIEW_WORKERS");
+        let mut base_path = env("PHOTOVIEW_BASE_PATH").unwrap_or_default();
 
         let mut args = std::env::args().skip(1);
         let mut positional = Vec::new();
@@ -75,6 +81,7 @@ impl Config {
                 "-b" | "--bind" => bind = value()?,
                 "-c" | "--cache" => cache = value()?,
                 "-w" | "--workers" => workers = Some(value()?),
+                "--base-path" => base_path = value()?,
                 f if f.starts_with('-') && f.len() > 1 => {
                     bail!("unknown option {f}\n\n{USAGE}")
                 }
@@ -91,7 +98,8 @@ impl Config {
             Some(w) => w.parse().with_context(|| format!("invalid worker count {w:?}"))?,
             None => std::thread::available_parallelism().map_or(4, |n| n.get()),
         };
-        Ok(Config { root: root.into(), cache: cache.into(), bind, workers })
+        let base_path = web::normalize_base_path(&base_path).map_err(anyhow::Error::msg)?;
+        Ok(Config { root: root.into(), cache: cache.into(), bind, workers, base_path })
     }
 }
 
@@ -121,12 +129,13 @@ async fn main() -> anyhow::Result<()> {
         root = %library.root().display(),
         cache = %cfg.cache.display(),
         workers = cfg.workers,
-        "photoview {} listening on http://{}",
+        "photoview {} listening on http://{}{}/",
         env!("CARGO_PKG_VERSION"),
-        cfg.bind
+        cfg.bind,
+        cfg.base_path
     );
 
-    let app = web::router(Arc::new(web::AppState { library, imaging }));
+    let app = web::router(Arc::new(web::AppState { library, imaging }), cfg.base_path);
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await?;

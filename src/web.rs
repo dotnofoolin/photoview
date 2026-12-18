@@ -1,6 +1,6 @@
 //! HTTP routes, view models, and templates.
 
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 
 use askama::Template;
 use axum::body::Body;
@@ -31,16 +31,27 @@ pub struct AppState {
 
 type St = State<Arc<AppState>>;
 
-pub fn router(state: Arc<AppState>) -> Router {
-    Router::new()
-        .route("/", get(browse_root))
-        .route("/browse/{*path}", get(browse))
-        .route("/view/{*path}", get(view))
-        .route("/thumb/{*path}", get(thumb))
-        .route("/preview/{*path}", get(preview))
-        .route("/original/{*path}", get(original))
-        .route("/static/{file}", get(static_file))
-        .route("/healthz", get(|| async { "ok" }))
+/// `base_path` is the URL prefix photoview is served under: empty for the
+/// site root, or e.g. `/photoview` behind a reverse proxy (see
+/// [`normalize_base_path`]). Every route and generated URL carries it.
+pub fn router(state: Arc<AppState>, base_path: String) -> Router {
+    BASE.set(base_path).expect("router() is called once");
+    let b = base();
+    let mut app = Router::new()
+        .route(&format!("{b}/"), get(browse_root))
+        .route(&format!("{b}/browse/{{*path}}"), get(browse))
+        .route(&format!("{b}/view/{{*path}}"), get(view))
+        .route(&format!("{b}/thumb/{{*path}}"), get(thumb))
+        .route(&format!("{b}/preview/{{*path}}"), get(preview))
+        .route(&format!("{b}/original/{{*path}}"), get(original))
+        .route(&format!("{b}/static/{{file}}"), get(static_file))
+        .route(&format!("{b}/healthz"), get(|| async { "ok" }));
+    if !b.is_empty() {
+        // `/photoview` and `/` both lead to the library root, `/photoview/`.
+        let to_root = || async { Redirect::permanent(&format!("{}/", base())) };
+        app = app.route(b, get(to_root)).route("/", get(to_root));
+    }
+    app
         // Authentication goes here later: a `.route_layer(...)` that checks a
         // session cookie (or trusts a reverse proxy's identity header) and
         // redirects to /login. Per-path permissions belong in
@@ -69,8 +80,35 @@ fn enc(rel: &str) -> String {
         .join("/")
 }
 
+static BASE: OnceLock<String> = OnceLock::new();
+
+/// The URL prefix photoview is served under: `""` or e.g. `"/photoview"`.
+pub fn base() -> &'static str {
+    BASE.get().map_or("", String::as_str)
+}
+
+/// Turn user input like `photoview`, `/photoview/` or `/` into `/photoview`
+/// or `""`.
+pub fn normalize_base_path(input: &str) -> Result<String, String> {
+    let trimmed = input.trim().trim_matches('/');
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    let ok = |c: char| c.is_ascii_alphanumeric() || "-._~/".contains(c);
+    if !trimmed.chars().all(ok) || trimmed.contains("//") {
+        return Err(format!(
+            "invalid base path {input:?}: use letters, digits, '-', '.', '_', '~' and '/'"
+        ));
+    }
+    Ok(format!("/{trimmed}"))
+}
+
 fn dir_url(rel: &str) -> String {
-    if rel.is_empty() { "/".into() } else { format!("/browse/{}", enc(rel)) }
+    if rel.is_empty() { format!("{}/", base()) } else { format!("{}/browse/{}", base(), enc(rel)) }
+}
+
+fn view_url(rel: &str) -> String {
+    format!("{}/view/{}", base(), enc(rel))
 }
 
 fn parent_rel(rel: &str) -> &str {
@@ -78,11 +116,11 @@ fn parent_rel(rel: &str) -> &str {
 }
 
 fn thumb_url(e: &Entry) -> String {
-    format!("/thumb/{}?v={}", enc(&e.rel), e.version())
+    format!("{}/thumb/{}?v={}", base(), enc(&e.rel), e.version())
 }
 
 fn preview_url(e: &Entry) -> String {
-    format!("/preview/{}?v={}", enc(&e.rel), e.version())
+    format!("{}/preview/{}?v={}", base(), enc(&e.rel), e.version())
 }
 
 /// Hash of the embedded static assets, used to version their URLs.
@@ -160,8 +198,9 @@ impl Prefs {
 
     fn set_cookie(self) -> HeaderValue {
         HeaderValue::from_str(&format!(
-            "{PREFS_COOKIE}={}; Path=/; Max-Age=31536000; SameSite=Lax",
-            self.encode()
+            "{PREFS_COOKIE}={}; Path={}; Max-Age=31536000; SameSite=Lax",
+            self.encode(),
+            if base().is_empty() { "/" } else { base() }
         ))
         .unwrap()
     }
@@ -219,7 +258,7 @@ impl ItemView {
     fn new(e: &Entry) -> Self {
         ItemView {
             name: e.name.clone(),
-            href: if e.is_dir { dir_url(&e.rel) } else { format!("/view/{}", enc(&e.rel)) },
+            href: if e.is_dir { dir_url(&e.rel) } else { view_url(&e.rel) },
             thumb: if e.is_dir { String::new() } else { thumb_url(e) },
             is_dir: e.is_dir,
             date: human_date(e),
@@ -321,7 +360,7 @@ async fn browse_dir(State(st): St, rel: String, q: BrowseQuery, headers: HeaderM
     let abs = st.library.resolve(&rel)?;
     let rel = st.library.rel_of(&abs);
     if !abs.is_dir() {
-        return Ok(Redirect::to(&format!("/view/{}", enc(&rel))).into_response());
+        return Ok(Redirect::to(&view_url(&rel)).into_response());
     }
     let (prefs, prefs_changed) = Prefs::resolve(&headers, &q);
 
@@ -356,7 +395,7 @@ async fn browse_dir(State(st): St, rel: String, q: BrowseQuery, headers: HeaderM
         })
         .collect();
 
-    let mut crumbs = vec![Crumb { name: "Photos".into(), href: "/".into() }];
+    let mut crumbs = vec![Crumb { name: "Photos".into(), href: dir_url("") }];
     let mut acc = String::new();
     for part in rel.split('/').filter(|s| !s.is_empty()) {
         if !acc.is_empty() {
@@ -449,7 +488,7 @@ async fn view(State(st): St, Path(rel): Path<String>, headers: HeaderMap) -> Res
     meta.push(human_size(entry.size));
     meta.push(entry.format.clone());
 
-    let original = format!("/original/{}", enc(&entry.rel));
+    let original = format!("{}/original/{}", base(), enc(&entry.rel));
     let page = ViewerPage {
         name: entry.name.clone(),
         folder_url: dir_url(parent_rel(&entry.rel)),
@@ -458,8 +497,8 @@ async fn view(State(st): St, Path(rel): Path<String>, headers: HeaderMap) -> Res
         original,
         meta,
         position: format!("{} of {}", idx + 1, siblings.len()),
-        prev: prev.map(|e| format!("/view/{}", enc(&e.rel))),
-        next: next.map(|e| format!("/view/{}", enc(&e.rel))),
+        prev: prev.map(|e| view_url(&e.rel)),
+        next: next.map(|e| view_url(&e.rel)),
         preload: [next, prev, siblings.get(idx + 2)]
             .into_iter()
             .flatten()
@@ -576,6 +615,18 @@ mod tests {
     fn encodes_segments() {
         assert_eq!(enc("2026 Summer/a#b.jpg"), "2026%20Summer/a%23b.jpg");
         assert_eq!(dir_url(""), "/");
+    }
+
+    #[test]
+    fn base_paths() {
+        assert_eq!(normalize_base_path("").unwrap(), "");
+        assert_eq!(normalize_base_path("/").unwrap(), "");
+        assert_eq!(normalize_base_path("photoview").unwrap(), "/photoview");
+        assert_eq!(normalize_base_path("/photoview/").unwrap(), "/photoview");
+        assert_eq!(normalize_base_path("/a/b").unwrap(), "/a/b");
+        assert!(normalize_base_path("/a b").is_err());
+        assert!(normalize_base_path("/a//b").is_err());
+        assert!(normalize_base_path("/a?b").is_err());
     }
 
     #[test]

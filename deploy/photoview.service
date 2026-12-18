@@ -14,9 +14,10 @@ RequiresMountsFor=/mnt/photos
 [Service]
 User=photoview
 Group=photoview
-# Listens on localhost only; Caddy exposes it to the network.
-# To skip Caddy, use --bind 0.0.0.0:3000 instead.
-ExecStart=/usr/local/bin/photoview /mnt/photos --bind 127.0.0.1:3000 --cache /var/cache/photoview
+# Listens on localhost only; Caddy exposes it to the network at /photoview/.
+# --base-path must match the path in the Caddyfile. Remove it to serve at
+# the site root. To skip Caddy entirely, use --bind 0.0.0.0:3000.
+ExecStart=/usr/local/bin/photoview /mnt/photos --bind 127.0.0.1:3000 --cache /var/cache/photoview --base-path /photoview
 # Creates /var/cache/photoview owned by the service user.
 CacheDirectory=photoview
 Environment=RUST_LOG=photoview=info,tower_http=warn

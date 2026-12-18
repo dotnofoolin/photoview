@@ -8,7 +8,9 @@ thumbnails and previews generated on the fly.
   file names, sizes, and modified times. Capture dates are parsed from
   file names when present (`IMG_20240612_181502.jpg`, `PXL_…`,
   `2024-06-12 18.15.02.jpg`, `Screenshot 2024-06-12 at …`), otherwise the
-  modified time is used.
+  modified time is used. Dotfiles and system folders that NAS devices and
+  operating systems create are hidden, for example Synology's `@eaDir`,
+  `#recycle` and `#snapshot`, `$RECYCLE.BIN` and `lost+found`.
 - **Rust backend** (axum + tokio). Thumbnails (360 px square) and previews
   (2048 px) are generated at request time and cached on disk.
 - **HTML + htmx frontend.** Server-rendered pages, boosted navigation,
@@ -39,6 +41,7 @@ Then open http://127.0.0.1:3000. With no directory given, it serves
 | `-b`, `--bind`      | `PHOTOVIEW_BIND`     | `127.0.0.1:3000` | Listen address (`0.0.0.0:3000` for LAN)  |
 | `-c`, `--cache`     | `PHOTOVIEW_CACHE`    | `./.cache`       | Thumbnail/preview cache (safe to delete) |
 | `-w`, `--workers`   | `PHOTOVIEW_WORKERS`  | CPU count        | Max concurrent image-processing jobs     |
+| `--base-path`       | `PHOTOVIEW_BASE_PATH`| none             | URL prefix, e.g. `/photoview` (see below)|
 
 Command-line options override environment variables. `RUST_LOG` sets the log
 filter: the default is `photoview=info,tower_http=info`, and
@@ -144,11 +147,18 @@ The service:
 - keeps its cache on the server's local disk, which matters because reading
   thumbnails back over a network share would be much slower.
 
-**The network drive must be readable by the `photoview` user.** For SMB/CIFS
-mounts the mount options decide this, for example
-`uid=photoview,gid=photoview` or `file_mode=0644,dir_mode=0755` in
-`/etc/fstab`. For NFS, the normal Unix permissions on the share apply.
-Check with:
+**The network drive must be readable by the `photoview` user.**
+
+- **SMB/CIFS:** the mount options in `/etc/fstab` decide this, for example
+  `uid=photoview,gid=photoview` or `file_mode=0644,dir_mode=0755`.
+- **NFS:** the NAS checks numeric user and group IDs, and it doesn't
+  recognize the `photoview` user's ID. Either run the service as a user the
+  NAS accepts (set `User=`/`Group=` in the unit), or map client users on the
+  NAS side, such as Synology's NFS rule "Squash: Map all users to admin".
+  The mapping option gives every user on the server that level of access to
+  the share.
+
+Check access with:
 
 ```bash
 sudo -u photoview ls /mnt/photos
@@ -160,7 +170,8 @@ sudo -u photoview ls /mnt/photos
 ### Exposing it on your network
 
 photoview listens on `127.0.0.1:3000` (localhost only), and
-[Caddy](https://caddyserver.com) serves it to the network on port 80:
+[Caddy](https://caddyserver.com) serves it to the network on port 80 at
+`http://<server-name-or-ip>/photoview/`:
 
 ```bash
 sudo apt install caddy
@@ -169,13 +180,21 @@ sudo systemctl reload caddy
 sudo ufw allow 80/tcp                # if ufw is enabled
 ```
 
-Everyone on the LAN can then open `http://<server-name-or-ip>/`.
+Everyone on the LAN can then open `http://<server-name-or-ip>/photoview/`.
 
-Caddy is used rather than nginx because the configuration is three lines,
+**The `/photoview` prefix** comes from two settings that must match:
+`--base-path /photoview` in `photoview.service`, so the links photoview
+generates include the prefix, and the `/photoview` matcher in the Caddyfile.
+Caddy passes the path through unchanged (`handle`, not `handle_path`). To
+serve at the site root instead, drop `--base-path` and use the plain
+`reverse_proxy` block at the bottom of the Caddyfile.
+
+Caddy is used rather than nginx because the configuration is a few lines,
 it can require a password today (see the commented `basic_auth` block in
 the Caddyfile), and it gets HTTPS certificates automatically if you later
-point a real domain at the server. nginx would also work: a plain
-`proxy_pass http://127.0.0.1:3000;` is all photoview needs.
+point a real domain at the server. nginx would also work:
+`location /photoview/ { proxy_pass http://127.0.0.1:3000; }` (no trailing
+slash after the port, so the prefix is kept) is all photoview needs.
 
 Ubuntu 24.04's own Caddy package is 2.6, which spells the directive
 `basicauth`. Caddy's
@@ -183,8 +202,9 @@ Ubuntu 24.04's own Caddy package is 2.6, which spells the directive
 has current releases, which use `basic_auth`.
 
 **Without a proxy:** change the unit to `--bind 0.0.0.0:3000` and allow port
-3000 through the firewall. People then visit `http://<server>:3000/`. This
-works fine; you just don't get port 80 or a password.
+3000 through the firewall. People then visit `http://<server>:3000/photoview/`,
+or `http://<server>:3000/` without `--base-path`. This works fine; you just
+don't get port 80 or a password.
 
 ## Deploy with Docker
 

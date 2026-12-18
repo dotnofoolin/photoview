@@ -5,15 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>{% block title %}photoview{% endblock %}</title>
   <meta name="htmx-config" content='{"scrollIntoViewOnBoost": false, "historyCacheSize": 20}'>
-  <link rel="stylesheet" href="/static/app.css?v={{ crate::web::asset_v() }}">
+  <link rel="stylesheet" href="{{ crate::web::base() }}/static/app.css?v={{ crate::web::asset_v() }}">
   <script>
     // Apply the saved grid tile size before first paint.
     try { const z = localStorage.getItem("pv-tile"); if (z) document.documentElement.style.setProperty("--tile", z + "px"); } catch (e) {}
   </script>
-  <script src="/static/htmx.min.js?v={{ crate::web::asset_v() }}" defer></script>
-  <script src="/static/app.js?v={{ crate::web::asset_v() }}" defer></script>
+  <script src="{{ crate::web::base() }}/static/htmx.min.js?v={{ crate::web::asset_v() }}" defer></script>
+  <script src="{{ crate::web::base() }}/static/app.js?v={{ crate::web::asset_v() }}" defer></script>
 </head>
-<body hx-boost="true">
+<body hx-boost="true" data-base="{{ crate::web::base() }}">
 {#- htmx boosting swaps the body's contents but not its attributes, so
     page-level classes live on this wrapper instead. -#}
 <div class="page {% block page_class %}{% endblock %}">

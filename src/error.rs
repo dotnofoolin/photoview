@@ -22,10 +22,11 @@ impl IntoResponse for AppError {
                 (StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong")
             }
         };
+        let base = crate::web::base();
         let body = format!(
             "<!doctype html><meta charset=utf-8><title>{msg}</title>\
-             <link rel=stylesheet href=/static/app.css>\
-             <main class=error><h1>{msg}</h1><p><a href=/>Back to photos</a></p></main>"
+             <link rel=stylesheet href={base}/static/app.css>\
+             <main class=error><h1>{msg}</h1><p><a href={base}/>Back to photos</a></p></main>"
         );
         (status, Html(body)).into_response()
     }

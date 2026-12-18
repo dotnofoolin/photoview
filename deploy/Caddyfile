@@ -1,20 +1,36 @@
 # Caddy reverse proxy for photoview.
 # Install to /etc/caddy/Caddyfile, then: sudo systemctl reload caddy
+#
+# Serves photoview at http://<server-ip>/photoview/ for everyone on the LAN.
+# photoview must be started with --base-path /photoview (see photoview.service)
+# so the links it generates include the prefix. Caddy passes the path through
+# unchanged; don't strip the prefix with handle_path.
 
-# Everyone on the LAN: http://<server-ip>/ or http://<hostname>/
 :80 {
-	reverse_proxy 127.0.0.1:3000
+	@photoview path /photoview /photoview/*
+	handle @photoview {
+		reverse_proxy 127.0.0.1:3000
 
-	# Until photoview has its own logins, you can require a password here.
-	# Generate a hash with:  caddy hash-password
-	# basic_auth {
-	# 	family $2a$14$replace-with-the-hash-from-caddy-hash-password
+		# Until photoview has its own logins, you can require a password here.
+		# Generate a hash with:  caddy hash-password
+		# (Ubuntu's own caddy 2.6 package spells this directive "basicauth".)
+		# basic_auth {
+		# 	family $2a$14$replace-with-the-hash-from-caddy-hash-password
+		# }
+	}
+
+	# Anything else on this server can go in other handle blocks, e.g.:
+	# handle {
+	# 	respond "Nothing here" 404
 	# }
 }
 
-# Later, for HTTPS on a real domain pointing at this server, replace ":80"
-# with the domain and Caddy fetches and renews certificates itself:
+# To serve photoview at the site root instead, drop --base-path from the
+# service and use:
 #
-# photos.example.com {
+# :80 {
 # 	reverse_proxy 127.0.0.1:3000
 # }
+#
+# Later, for HTTPS on a real domain pointing at this server, replace ":80"
+# with the domain and Caddy fetches and renews certificates itself.
